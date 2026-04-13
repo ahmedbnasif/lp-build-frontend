@@ -1,0 +1,1 @@
+export { RichText as default, RichText } from '../adapters'

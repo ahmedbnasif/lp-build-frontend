@@ -1,0 +1,1 @@
+export { RichTextWithStyle } from '../adapters'
