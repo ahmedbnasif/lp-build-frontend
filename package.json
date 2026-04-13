@@ -4,9 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node sync.js && next build",
     "start": "next start",
-    "lint": "eslint",
     "sync": "node sync.js",
     "sync:dev": "node sync.js && next dev"
   },

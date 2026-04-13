@@ -40,6 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-temp-builder/
 app/components/blocks/
 app/components/heros/
+temp-builder/
