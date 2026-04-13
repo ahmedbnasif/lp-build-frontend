@@ -12,7 +12,6 @@ const folders = [
 ]
 
 const filesToCopy = [
-  { from: 'src/payload-types.ts', to: 'app/payload-types.ts' },
   { from: 'src/utilities/formatDateTime.ts', to: 'app/utilities/formatDateTime.ts' },
   { from: 'src/utilities/formatAuthors.ts', to: 'app/utilities/formatAuthors.ts' },
   { from: 'src/utilities/ui.ts', to: 'app/utilities/ui.ts' },
@@ -24,8 +23,6 @@ const filesToCopy = [
   { from: 'src/components/ui/input.tsx', to: 'app/components/ui/input.tsx' },
   { from: 'src/components/ui/button.tsx', to: 'app/components/ui/button.tsx' },
   { from: 'src/components/Card/index.tsx', to: 'app/components/Card/index.tsx' },
-  { from: 'src/fields/linkGroup.ts', to: 'app/fields/linkGroup.ts' },
-  { from: 'src/fields/link.ts', to: 'app/fields/link.ts' },
 ]
 
 console.log('📥 Pulling latest from lp-builder...')
@@ -58,6 +55,82 @@ for (const { from, to } of filesToCopy) {
   }
 }
 
+// Replace ArchiveBlock with API version
+writeFileSync('./app/components/blocks/ArchiveBlock/Component.tsx', `import React from 'react'
+
+export const ArchiveBlock = async ({ introContent, limit }) => {
+  const CMS_URL = process.env.NEXT_PUBLIC_CMS_URL || ''
+
+  try {
+    const res = await fetch(
+      CMS_URL + '/api/posts?where[_status][equals]=published&limit=' + (limit || 10) + '&depth=1',
+      { cache: 'no-store' },
+    )
+    const data = await res.json()
+    const posts = data.docs || []
+
+    return (
+      <div className="container py-12">
+        {introContent?.root?.children && (
+          <div className="mb-8 prose prose-lg max-w-none">
+            {introContent.root.children.map((node, i) => {
+              if (node.type === 'heading') return React.createElement(node.tag || 'h2', { key: i }, node.children?.[0]?.text)
+              if (node.type === 'paragraph') return React.createElement('p', { key: i }, node.children?.[0]?.text)
+              return null
+            })}
+          </div>
+        )}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          {posts.map((post) => (
+            <a key={post.id} href={'/posts/' + post.slug} className="border border-border rounded-xl overflow-hidden hover:shadow-lg transition-shadow">
+              {post.heroImage?.cloudinaryUrl && (
+                <img src={post.heroImage.cloudinaryUrl} alt={post.heroImage.alt || ''} className="w-full h-48 object-cover" />
+              )}
+              <div className="p-4">
+                <h3 className="font-semibold text-lg mb-2">{post.title}</h3>
+                {post.meta?.description && <p className="text-muted-foreground text-sm">{post.meta.description}</p>}
+              </div>
+            </a>
+          ))}
+        </div>
+      </div>
+    )
+  } catch (e) {
+    return null
+  }
+}
+`)
+console.log('✅ Replaced ArchiveBlock with API version')
+
+// Fix Banner Component - replace src/payload-types import
+const bannerFile = './app/components/blocks/Banner/Component.tsx'
+if (existsSync(bannerFile)) {
+  let content = readFileSync(bannerFile, 'utf8')
+  content = content.replace(
+    "from 'src/payload-types'",
+    "from '@/payload-types'"
+  )
+  
+  content = content.replace(
+    /enableProse=\{[^}]*\}/g,
+    ''
+  )
+  writeFileSync(bannerFile, content)
+  console.log('✅ Fixed Banner Component')
+}
+
+// Fix Code CopyButton - replace CopyIcon
+const copyButtonFile = './app/components/blocks/Code/CopyButton.tsx'
+if (existsSync(copyButtonFile)) {
+  let content = readFileSync(copyButtonFile, 'utf8')
+  content = content.replace(
+    /import.*CopyIcon.*\n/g,
+    "import { Copy as CopyIcon } from 'lucide-react'\n"
+  )
+  writeFileSync(copyButtonFile, content)
+  console.log('✅ Fixed CopyButton')
+}
+
 function fixImports(dir) {
   if (!existsSync(dir)) return
   const items = readdirSync(dir)
@@ -70,7 +143,6 @@ function fixImports(dir) {
     if (!['.ts', '.tsx'].includes(extname(item))) continue
 
     let content = readFileSync(fullPath, 'utf8')
-    let changed = false
 
     const replacements = [
       [/import \{ Media \} from ['"].*?\/components\/Media['"]/g, "import { Media } from '@/components/adapters'"],
@@ -80,26 +152,41 @@ function fixImports(dir) {
       [/import \{ useHeaderTheme \} from ['"].*?\/providers\/HeaderTheme['"]/g, "import { useHeaderTheme } from '@/components/adapters'"],
       [/from ['"]src\/utilities\//g, "from '@/utilities/"],
       [/from ['"]\.\.\/\.\.\/components\/Card['"]/g, "from '@/components/Card'"],
+      [/import configPromise from ['"]@payload-config['"]/g, "// payload-config removed"],
+      [/import \{ getPayload[^}]*\}.*from ['"]payload['"]/g, "// payload removed"],
+      [/import.*from ['"]@payloadcms[^'"]*['"]/g, "// payloadcms removed"],
+      [/import type.*from ['"]payload['"]/g, "// payload type removed"],
+      [/import \{[^}]*\} from ['"]payload['"]/g, "// payload removed"],
+      [/from ['"]src\/payload-types['"]/g, "from '@/payload-types'"],
     ]
 
     for (const [pattern, replacement] of replacements) {
-      const newContent = content.replace(pattern, replacement)
-      if (newContent !== content) {
-        content = newContent
-        changed = true
-      }
+      content = content.replace(pattern, replacement)
     }
 
-    // Remove src prop from Media component calls
     content = content.replace(/\s+src=\{staticImage\}/g, '')
-
-    // Remove ts-expect-error comments
     content = content.replace(/.*@ts-expect-error.*\n/g, '')
 
-    if (changed) {
-      writeFileSync(fullPath, content)
-      console.log(`🔧 Fixed: ${fullPath}`)
-    }
+    writeFileSync(fullPath, content)
+  }
+}
+
+// Clear all Payload config files
+const configFiles = [
+  './app/components/blocks/ArchiveBlock/config.ts',
+  './app/components/blocks/Banner/config.ts',
+  './app/components/blocks/CallToAction/config.ts',
+  './app/components/blocks/Code/config.ts',
+  './app/components/blocks/Content/config.ts',
+  './app/components/blocks/Form/config.ts',
+  './app/components/blocks/MediaBlock/config.ts',
+  './app/components/heros/config.ts',
+]
+
+for (const configFile of configFiles) {
+  if (existsSync(configFile)) {
+    writeFileSync(configFile, '// Payload config - not used in client frontend\nexport default {}\n')
+    console.log(`✅ Cleared config: ${configFile}`)
   }
 }
 
@@ -122,7 +209,7 @@ for (const mock of mocks) {
   console.log(`✅ Created mock: ${mock.path}`)
 }
 
-// Override payload-types with clean version
+// Clean payload-types
 writeFileSync('./app/payload-types.ts', `export type Page = any
 export type Post = any
 export type Media = any
@@ -153,7 +240,7 @@ export type Config = any
 `)
 console.log('✅ Created clean payload-types.ts')
 
-// Create global type declarations
+// Global type declarations
 mkdirSync('./app/types', { recursive: true })
 writeFileSync('./app/types/globals.d.ts', `declare type FormType = any
 declare type DefaultTypedEditorState = any
